@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fknaaFiOJQ27i7oZDSyqirN4fMAoS9odiy+AXE33Qsk=' 'sha256-nQRguGkTJrYVCWGaAeZLENwSaSm+nmgGbSrh13xvIaM=' 'sha256-1HeVdkO9McH/dQIo31HqadQ8f4wDjEVBn5x7C/wqat8=' 'sha256-4YIKF24V/nqpAO8tbjV8OKKnHYRh7oo6cRCGBij2x+o='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>Data Intelligence Engine</title><style>:root{--p:#ff6f61;--s:#9a9aa0;--a:#d7263d;--bg:#0d0d0f;--fg:#fff;--card:#ffffff14}
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fknaaFiOJQ27i7oZDSyqirN4fMAoS9odiy+AXE33Qsk=' 'sha256-nQRguGkTJrYVCWGaAeZLENwSaSm+nmgGbSrh13xvIaM=' 'sha256-1HeVdkO9McH/dQIo31HqadQ8f4wDjEVBn5x7C/wqat8=' 'sha256-/cctcGI4Ro0qrEXSSgIyN+w3d6gIG0Rpd5YTeCDeS2w='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>Data Intelligence Engine</title><style>:root{--p:#ff6f61;--s:#9a9aa0;--a:#d7263d;--bg:#0d0d0f;--fg:#fff;--card:#ffffff14}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 "Segoe UI Variable","Segoe UI",system-ui,sans-serif}
 header{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:22px 5vw;background:#000;color:#fff;border-bottom:4px solid var(--p)}
 h1{margin:0 auto 0 0;font-size:28px;letter-spacing:-.5px}main{padding:24px 5vw;max-width:1300px;margin:auto}
@@ -631,21 +631,27 @@ function dashboard() {
   const panels = list.map(m => {
     const col = attrs(m).includes(segment) && !m.label.startsWith(segment + ' ') ? segment : attrs(m).find(c => !m.label.startsWith(c + ' '));
     if (!col) return card(m.label, h('b', { textContent: headline(m, filters) }));
-    const [data, sign] = series(m, col, filters);
+    const [data, sign] = series(m, col, without(col));
     if (!data.length) return card(`${m.label} by ${col}`, h('p', { textContent: 'Not enough data' }));
     suffix = sign;
-    const node = chart(`${m.label} by ${col}`, data.sort((a, b) => b[1] - a[1]).slice(0, 8), 'bar', v => { filters[col] = [v]; dashboard(); });
+    const node = chart(`${m.label} by ${col}`, data.sort((a, b) => b[1] - a[1]).slice(0, 8), 'bar', v => cross(col, v, dashboard));
     suffix = '';
-    return node;
+    return mark(node, col);
   });
   screen(bar, h('div', { className: 'kpis' }, ...cards), h('div', { className: 'grid' }, ...panels));
 }
 
-// Overview: no filters. Lead and lag indicators, linked record by record.
+const without = col => Object.fromEntries(Object.entries(filters).filter(([k]) => k !== col));
+function cross(col, v, redraw) {
+  if (filters[col]?.length === 1 && filters[col][0] === v) delete filters[col]; else filters[col] = [v];
+  const y = scrollY; redraw(); scrollTo(0, y);
+}
+const mark = (node, col) => { node.querySelectorAll('title').forEach(t => { if (filters[col] && !filters[col].includes(t.textContent.split(': ')[0])) t.parentNode.style.opacity = .25; }); return node; };
+// Overview. Lead and lag indicators, linked record by record.
 const LAG = /revenue|sales|attrition|churn|renew|target|achiev|score|success|complet|health|rating|csat|nps|profit|cost/i;
 const LEAD = /coverage|activat|onboard|progress|hours|engag|attend|login|usage|pipeline|visit|call|training/i;
 const roleOf = m => /activat|onboard|progress|coverage|hours|engag|attend|usage|login/i.test(m.label) ? 'Lead' : LAG.test(m.label) ? 'Lag' : LEAD.test(m.label) ? 'Lead' : 'Other';
-const perRecord = m => { const t = new Map(); m.facts.forEach(f => { const a = t.get(f.id) || [0, 0]; a[0] += f.n; a[1] += f.d; t.set(f.id, a); }); return new Map([...t].filter(([, a]) => m.total || a[1]).map(([k, a]) => [k, m.total ? a[0] : a[0] / a[1]])); };
+const perRecord = m => { const t = new Map(); m.facts.forEach(f => { if (!inFilter(f, filters)) return; const a = t.get(f.id) || [0, 0]; a[0] += f.n; a[1] += f.d; t.set(f.id, a); }); return new Map([...t].filter(([, a]) => m.total || a[1]).map(([k, a]) => [k, m.total ? a[0] : a[0] / a[1]])); };
 function correlate(a, b) {
   const y = perRecord(b), p = [...perRecord(a)].filter(([k]) => y.has(k)).map(([k, x]) => [x, y.get(k)]);
   if (p.length < 8) return null;
@@ -661,31 +667,31 @@ function linkMap(list, links) {
   const y = i => 44 + i * 56;
   links.forEach(l => { const y1 = y(lead.indexOf(l.a)), y2 = y(lag.indexOf(l.b)); const path = g('path', { class: 'line', pathLength: 1, d: `M260 ${y1}C400 ${y1} 400 ${y2} 540 ${y2}`, fill: 'none', stroke: colours[l.r > 0 ? 0 : 2], 'stroke-width': 2 + 7 * Math.abs(l.r), opacity: .8 });
     path.append(g('title', {}, `${l.a.label} and ${l.b.label}: r = ${l.r.toFixed(2)} across ${l.n} records`)); s.append(path); });
-  [[lead, 0, 'LEAD (drivers)'], [lag, 540, 'LAG (outcomes)']].forEach(([items, x, head]) => { s.append(g('text', { x, y: 12 }, head)); items.forEach((m, i) => s.append(g('rect', { x, y: y(i) - 22, width: 260, height: 44, rx: 10, fill: colours[1], opacity: .22 }), g('text', { x: x + 10, y: y(i) + 4 }, `${m.label.slice(0, 26)}: ${headline(m, {})}`))); });
+  [[lead, 0, 'LEAD (drivers)'], [lag, 540, 'LAG (outcomes)']].forEach(([items, x, head]) => { s.append(g('text', { x, y: 12 }, head)); items.forEach((m, i) => s.append(g('rect', { x, y: y(i) - 22, width: 260, height: 44, rx: 10, fill: colours[1], opacity: .22 }), g('text', { x: x + 10, y: y(i) + 4 }, `${m.label.slice(0, 26)}: ${headline(m, filters)}`))); });
   const c = card('How lead and lag indicators connect', s, h('small', { textContent: links.length ? 'Thicker line = stronger association (red = moves opposite). Association is not proof of cause.' : 'No clear association found. It needs lead and lag metrics sharing at least 8 records.' }));
   c.classList.add('wide'); return c;
 }
 function gaugeChart(m) {
-  const v = value(m, {}), s = canvas(200, 115), arc = { d: 'M20 100A80 80 0 0 1 180 100', fill: 'none', 'stroke-width': 18, 'stroke-linecap': 'round', pathLength: 100 };
+  const v = value(m, filters), s = canvas(200, 115), arc = { d: 'M20 100A80 80 0 0 1 180 100', fill: 'none', 'stroke-width': 18, 'stroke-linecap': 'round', pathLength: 100 };
   s.append(g('path', { ...arc, stroke: '#8883' }), g('path', { ...arc, class: 'ring', stroke: colours[0], 'stroke-dasharray': `${Math.max(0, Math.min(v, 100)) || 0} 200` }), g('text', { x: 100, y: 95, 'text-anchor': 'middle', style: 'font-size:26px;font-weight:700' }, unit(m, v)));
   return card(m.label, s);
 }
 function radar(rates, col) {
-  const s = canvas(400, 300), groups = [...new Set(rates.flatMap(m => breakdown(m, col).map(x => x.v)))].slice(0, 3);
+  const s = canvas(400, 300), groups = [...new Set(rates.flatMap(m => breakdown(m, col, without(col)).map(x => x.v)))].slice(0, 3);
   const at = (i, r) => { const a = 2 * Math.PI * i / rates.length - Math.PI / 2; return [200 + r * Math.cos(a), 140 + r * Math.sin(a)]; };
   [35, 70, 105].forEach(r => s.append(g('polygon', { points: rates.map((_, i) => at(i, r)).join(' '), fill: 'none', stroke: '#8885' })));
   rates.forEach((m, i) => { const [x, y] = at(i, 122); s.append(g('text', { x, y, 'text-anchor': 'middle' }, m.label.slice(0, 18))); });
-  groups.forEach((v, j) => s.append(g('polygon', { class: 'fade', points: rates.map((m, i) => at(i, 1.05 * Math.max(0, Math.min(100, value(m, { [col]: [v] }) || 0)))).join(' '), fill: colours[j], 'fill-opacity': .15, stroke: colours[j], 'stroke-width': 3 }), g('text', { x: 8, y: 16 + j * 18, style: `fill:${colours[j]};font-weight:700` }, v)));
+  groups.forEach((v, j) => s.append(g('polygon', { class: 'fade', points: rates.map((m, i) => at(i, 1.05 * Math.max(0, Math.min(100, value(m, { ...filters, [col]: [v] }) || 0)))).join(' '), fill: colours[j], 'fill-opacity': .15, stroke: colours[j], 'stroke-width': 3 }), Object.assign(g('text', { x: 8, y: 16 + j * 18, style: `fill:${colours[j]};font-weight:700;cursor:pointer` }, v), { onclick: () => cross(col, v, overview) })));
   return card(`Radar: rates by ${col}`, s);
 }
 function treemap(m, col) {
-  const s = canvas(400, 220), data = [...new Set(m.facts.map(f => f.at[col]).filter(Boolean))].map(v => [v, sumN(m, { [col]: [v] })]).filter(d => d[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 7);
+  const s = canvas(400, 220), data = [...new Set(m.facts.map(f => f.at[col]).filter(Boolean))].map(v => [v, sumN(m, { ...without(col), [col]: [v] })]).filter(d => d[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 7);
   let x = 0, y = 0, w = 400, ht = 220, left = data.reduce((a, d) => a + d[1], 0);
   data.forEach(([k, v], i) => { const wide = w >= ht, bw = wide ? w * v / left : w, bh = wide ? ht : ht * v / left;
-    const box = g('rect', { class: 'col', x, y, width: Math.max(bw - 3, 0), height: Math.max(bh - 3, 0), rx: 6, fill: colours[i % 3], opacity: 1 - Math.floor(i / 3) * .3 }); box.append(g('title', {}, `${k}: ${fmt(v)}`)); s.append(box);
+    const box = g('rect', { class: 'col', x, y, width: Math.max(bw - 3, 0), height: Math.max(bh - 3, 0), rx: 6, fill: colours[i % 3], opacity: 1 - Math.floor(i / 3) * .3 }); box.append(g('title', {}, `${k}: ${fmt(v)}`)); box.style.cursor = 'pointer'; box.onclick = () => cross(col, k, overview); s.append(box);
     if (bw > 50 && bh > 30) s.append(g('text', { x: x + 6, y: y + 18, style: 'fill:#fff;font-weight:700' }, `${k.slice(0, 10)} ${fmt(v)}`));
     if (wide) { x += bw; w -= bw; } else { y += bh; ht -= bh; } left -= v; });
-  return card(`Treemap: ${m.label} by ${col}`, s);
+  return mark(card(`Treemap: ${m.label} by ${col}`, s), col);
 }
 // AI by copy and paste. Only group totals are written out; group names become pseudonyms.
 // The pseudonym key stays in this function, in memory. Nothing is sent by the page.
@@ -718,7 +724,7 @@ function aiSummary(list, links) {
       actions(next('Unmask', unmask), next('Download unmasked analysis', () => { unmask(); save(out.textContent, 'ai-analysis.txt', 'text/plain'); }), next('Back to dashboard', overview))));
 }
 function overview() {
-  paint(); filters = {};
+  paint();
   const every = metrics(); let list = every.filter(m => picked?.includes(m.id)); if (!list.length) list = every;
   const links = links2(list), cols = [...new Set(list.flatMap(attrs))], col = cols.includes(segment) ? segment : cols[0];
   const rates = list.filter(m => m.unit === '%' && col && attrs(m).includes(col) && !m.label.startsWith(col + ' '));
@@ -727,10 +733,19 @@ function overview() {
   if (col) {
     const additive = list.find(m => m.total) || list.find(m => attrs(m).includes(col));
     if (additive && attrs(additive).includes(col)) charts.push(treemap(additive, col));
-    list.filter(m => attrs(m).includes(col) && !m.label.startsWith(col + ' ')).slice(0, 6).forEach(m => { const [data, sign] = series(m, col, {}); if (!data.length) return; suffix = sign; charts.push(chart(`${m.label} by ${col}`, data.slice(0, 8), 'bar')); suffix = ''; });
+    list.filter(m => attrs(m).includes(col) && !m.label.startsWith(col + ' ')).slice(0, 6).forEach(m => { const [data, sign] = series(m, col, without(col)); if (!data.length) return; suffix = sign; charts.push(mark(chart(`${m.label} by ${col}`, data.slice(0, 8), 'bar', v => cross(col, v, overview)), col)); suffix = ''; });
   }
-  const tiles = list.map(m => h('div', { className: 'card kpi' }, h('small', { textContent: roleOf(m) + ' indicator' }), h('div', { textContent: m.label }), h('b', { textContent: headline(m, {}) })));
-  screen(actions(next('Explore with filters', dashboard), next('AI analysis (masked)', () => aiSummary(list, links)), next('Upload another file', () => { book = []; start(); }),
+  // one donut per category, so any of them can filter everything else
+  const base = list.reduce((a, b) => b.facts.length > a.facts.length ? b : a);
+  cols.slice(0, 6).forEach(c => {
+    const seen = new Map();
+    list.forEach(m => m.facts.forEach(f => { if (c in f.at && inFilter(f, without(c))) { if (!seen.has(f.at[c])) seen.set(f.at[c], new Set()); seen.get(f.at[c]).add(f.id); } }));
+    if (seen.size > 1 && base) charts.push(mark(chart(`People or records by ${c}`, [...seen].map(([k, v]) => [k, v.size]).sort((a, b) => b[1] - a[1]).slice(0, 8), 'donut', v => cross(c, v, overview)), c));
+  });
+  const tiles = list.map(m => h('div', { className: 'card kpi' }, h('small', { textContent: roleOf(m) + ' indicator' }), h('div', { textContent: m.label }), h('b', { textContent: headline(m, filters) })));
+  screen(actions(next('Explore with filters', dashboard), next('AI analysis (masked)', () => { filters = {}; aiSummary(list, links2(list)); }),
+    ...Object.entries(filters).map(([c, v]) => next(`✖ ${c}: ${v.join(', ')}`, () => { delete filters[c]; overview(); })),
+    h('small', { textContent: 'Click any chart to filter; click again to clear.' }), next('Upload another file', () => { book = []; start(); }),
     ...(mode ? [] : [next('Change metrics', choose), next('Colours', palette), next('Download cleaned data', download), next('Download dashboard (HTML)', exportDashboard)])),
     h('div', { className: 'kpis' }, ...tiles), h('div', { className: 'grid' }, ...charts));
 }
